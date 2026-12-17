@@ -184,13 +184,13 @@ typedef uint32_t exti_IrqPrio_t;
 /** External interrupt line configuration */
 typedef struct
 {
-    exti_PinId_t            ExtiPin;         /**< Pin number (EXTI line)          */
-    exti_PortId_t           ExtiPort;        /**< GPIO port connected to the line */
-    exti_PinPullCfg_t       ExtiPinPull;     /**< Pull resistor of the pin        */
-    exti_PinSpeed_t         ExtiPinSpeed;    /**< Speed of the pin                */
-    exti_IrqPrio_t          ExtiPriority;    /**< NVIC priority of the line IRQ   */
-    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Trigger edge(s)                 */
-    exti_ExtiIsrCallback_t *ExtiCallback;    /**< User callback, can be NULL      */
+    exti_PinId_t            ExtiPin;         /**< Pin number (EXTI line)              */
+    exti_PortId_t           ExtiPort;        /**< GPIO port connected to the line     */
+    exti_PinPullCfg_t       ExtiPinPull;     /**< Pull resistor of the pin            */
+    exti_PinSpeed_t         ExtiPinSpeed;    /**< Speed of the pin                    */
+    exti_IrqPrio_t          ExtiPriority;    /**< NVIC priority of the line IRQ       */
+    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Trigger edge(s)                     */
+    exti_ExtiIsrCallback_t *ExtiCallback;    /**< User callback, can be EXTI_NULL_PTR */
 }   exti_PeriphConfig_t;
 
 /* ========================== EXPORTED VARIABLES ============================ */
