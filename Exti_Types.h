@@ -189,7 +189,7 @@ typedef struct
     exti_PinSpeed_t         ExtiPinSpeed;    /**< Speed of the pin                         */
     exti_IrqPrio_t          ExtiPriority;    /**< Interrupt priority of the line           */
     exti_TriggerEdge_t      ExtiTriggerEdge; /**< Trigger edge(s) of the line              */
-    exti_ExtiIsrCallback_t *ExtiCallback;    /**< Callback called from the ISR, can be NULL */
+    exti_ExtiIsrCallback_t *ExtiCallback;    /**< Callback called from the ISR, can be EXTI_NULL_PTR */
 }   exti_PeriphConfig_t;
 
 
