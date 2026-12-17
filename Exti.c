@@ -39,7 +39,7 @@ typedef struct
 typedef struct
 {
     exti_PinId_t            ExtiPinId;
-    exti_ExtiIsrCallback_t *extiIsrCallback;
+    exti_ExtiIsrCallback_t *ExtiIsrCallback;
 }   exti_IsrCallback_t;
 
 /* ======================== FORWARD DECLARATIONS ============================ */
@@ -88,22 +88,22 @@ static void Exti_Line15_IsrHandler( void );
 
 static volatile exti_IsrCallback_t              exti_UserCallback[ EXTI_PIN_CNT ] =
 {
-  { .ExtiPinId = EXTI_PIN_0  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_1  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_2  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_3  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_4  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_5  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_6  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_7  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_8  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_9  , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_10 , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_11 , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_12 , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_13 , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_14 , .extiIsrCallback = EXTI_NULL_PTR },
-  { .ExtiPinId = EXTI_PIN_15 , .extiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_0  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_1  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_2  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_3  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_4  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_5  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_6  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_7  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_8  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_9  , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_10 , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_11 , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_12 , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_13 , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_14 , .ExtiIsrCallback = EXTI_NULL_PTR },
+  { .ExtiPinId = EXTI_PIN_15 , .ExtiIsrCallback = EXTI_NULL_PTR },
 };
 
 /** External interrupt lines configuration array */
@@ -188,7 +188,7 @@ exti_ModuleVersion_t Exti_Get_ModuleVersion( void )
  * trigger edges, clears pending flags of the line and enables the line
  * interrupt in EXTI and NVIC.
  *
- * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -253,7 +253,7 @@ exti_RequestState_t Exti_Init( exti_PeriphConfig_t * const extiConfig )
             LL_EXTI_DisableIT_0_31( extiLine );
 
             /* Store ISR callback address */
-            exti_UserCallback[ pinId ].extiIsrCallback = extiConfig->ExtiCallback;
+            exti_UserCallback[ pinId ].ExtiIsrCallback = extiConfig->ExtiCallback;
 
             /* -2- Connect External Line to the GPIO */
             LL_EXTI_SetEXTISource( exti_PortConf[ extiConfig->ExtiPort ].SysPortReg, exti_PinConf[ pinId ].SysLine );
@@ -338,10 +338,10 @@ exti_RequestState_t Exti_Init( exti_PeriphConfig_t * const extiConfig )
  *
  * Disables the line interrupt in NVIC and EXTI, disables both trigger edges,
  * clears pending flags, removes user callback and configures the pin as analog.
- * NVIC handler stays registered (NVIC module does not accept NULL handler), it
+ * NVIC handler stays registered (NVIC module does not accept EXTI_NULL_PTR handler), it
  * is not called while the NVIC line is disabled.
  *
- * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -370,7 +370,7 @@ exti_RequestState_t Exti_Deinit( exti_PeriphConfig_t * const extiConfig )
         LL_EXTI_ClearRisingFlag_0_31( extiLine );
 
         /* Remove ISR callback address */
-        exti_UserCallback[ pinId ].extiIsrCallback = EXTI_NULL_PTR;
+        exti_UserCallback[ pinId ].ExtiIsrCallback = EXTI_NULL_PTR;
 
         /* -3- Configure GPIO pin as analog (default state) */
         gpioConfig.PortId   = exti_PortConf[ extiConfig->ExtiPort ].GpioPortId;
@@ -425,7 +425,7 @@ void Exti_Task( void )
  * Priority is set to \ref EXTI_DEFAULT_IRQ_PRIO
  * No callback address is used
  *
- * \param extiConfig [out]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [out]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -471,7 +471,7 @@ static inline void Exti_IsrHandler( exti_PinId_t lineId )
     const uint32_t                 extiLine         = exti_PinConf[ lineId ].ExtiLine;
     const uint32_t                 raisingFlagState = LL_EXTI_ReadRisingFlag_0_31( extiLine );
     const uint32_t                 fallingFlagState = LL_EXTI_ReadFallingFlag_0_31( extiLine );
-    exti_ExtiIsrCallback_t * const userCallback     = exti_UserCallback[ lineId ].extiIsrCallback;
+    exti_ExtiIsrCallback_t * const userCallback     = exti_UserCallback[ lineId ].ExtiIsrCallback;
 
     if( 0u != raisingFlagState )
     {

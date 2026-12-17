@@ -72,7 +72,7 @@ void setUp( void )
 
     for( uint32_t pinId = 0u; EXTI_PIN_CNT > pinId; pinId++ )
     {
-        utExti_LineIsr[ pinId ] = NULL;
+        utExti_LineIsr[ pinId ] = EXTI_NULL_PTR;
     }
 
     utExti_LastHandlerIrq = NVIC_PERIPH_IRQ_SIZE;
@@ -134,24 +134,24 @@ void Ut_Exti_Get_DefaultConfig_ReturnsDefaults( void )
 
 
 /**
- * \brief   Exti_Get_DefaultConfig() rejects NULL pointer.
+ * \brief   Exti_Get_DefaultConfig() rejects EXTI_NULL_PTR pointer.
  *
- * \details Calls Exti_Get_DefaultConfig() with NULL pointer.
+ * \details Calls Exti_Get_DefaultConfig() with EXTI_NULL_PTR pointer.
  *
  * \par Expected results
  * - EXTI_REQUEST_ERROR is returned.
  */
 void Ut_Exti_Get_DefaultConfig_NullPtr_ReturnsError( void )
 {
-    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_DefaultConfig( NULL ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_DefaultConfig( EXTI_NULL_PTR ) );
 }
 
 /* ============================ INITIALIZATION ============================== */
 
 /**
- * \brief   Exti_Init() rejects NULL configuration.
+ * \brief   Exti_Init() rejects EXTI_NULL_PTR configuration.
  *
- * \details Calls Exti_Init() with NULL pointer.
+ * \details Calls Exti_Init() with EXTI_NULL_PTR pointer.
  *
  * \par Expected results
  * - EXTI_REQUEST_ERROR is returned.
@@ -159,7 +159,7 @@ void Ut_Exti_Get_DefaultConfig_NullPtr_ReturnsError( void )
  */
 void Ut_Exti_Init_NullConfig_ReturnsErrorWithoutAccess( void )
 {
-    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Init( NULL ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Init( EXTI_NULL_PTR ) );
 }
 
 
@@ -495,14 +495,14 @@ void Ut_Exti_Isr_OtherLineFlag_DoesNotCallCallback( void )
  *          and 2 and calls ISR of line 5.
  *
  * \par Expected results
- * - No callback call (no NULL pointer call).
+ * - No callback call (no EXTI_NULL_PTR pointer call).
  * - FPR1 is written with line 5 bit only (write-1-to-clear of own line).
  */
 void Ut_Exti_Isr_NoCallback_ClearsFlagWithoutCall( void )
 {
     exti_PeriphConfig_t config = Ut_Exti_Get_Config( EXTI_PIN_5, EXTI_TRIGGER_EDGE_FALLING );
 
-    config.ExtiCallback = NULL;
+    config.ExtiCallback = EXTI_NULL_PTR;
 
     Ut_Exti_Expect_Init( EXTI_PIN_5, GPIO_PORT_C, GPIO_PIN_PULL_UP, GPIO_PIN_SPEED_HIGH, UT_EXTI_PRIO );
     TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Init( &config ) );
@@ -610,7 +610,7 @@ void Ut_Exti_Deinit_NvicError_ReturnsErrorButDisablesLine( void )
 /**
  * \brief   Exti_Deinit() rejects invalid configuration.
  *
- * \details Calls Exti_Deinit() with NULL, invalid pin and invalid port.
+ * \details Calls Exti_Deinit() with EXTI_NULL_PTR, invalid pin and invalid port.
  *
  * \par Expected results
  * - EXTI_REQUEST_ERROR is returned in all cases.
@@ -620,7 +620,7 @@ void Ut_Exti_Deinit_InvalidConfig_ReturnsErrorWithoutAccess( void )
 {
     exti_PeriphConfig_t config = Ut_Exti_Get_Config( EXTI_PIN_5, EXTI_TRIGGER_EDGE_FALLING );
 
-    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Deinit( NULL ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Deinit( EXTI_NULL_PTR ) );
 
     config.ExtiPin = EXTI_PIN_CNT;
     TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Deinit( &config ) );
