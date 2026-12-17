@@ -49,10 +49,10 @@ typedef struct
 /** \brief Runtime state of the line. */
 typedef struct
 {
-    exti_PinId_t            ExtiPinId;       /**< Line identification               */
-    exti_ExtiIsrCallback_t *ExtiIsrCallback; /**< User callback, can be NULL        */
-    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Configured trigger edge(s)        */
-    gpio_PortId_t           GpioPortId;      /**< Port connected to the line        */
+    exti_PinId_t            ExtiPinId;       /**< Line identification                 */
+    exti_ExtiIsrCallback_t *ExtiIsrCallback; /**< User callback, can be EXTI_NULL_PTR */
+    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Configured trigger edge(s)          */
+    gpio_PortId_t           GpioPortId;      /**< Port connected to the line          */
 }   exti_LineState_t;
 
 /* ======================== FORWARD DECLARATIONS ============================ */
@@ -213,7 +213,7 @@ exti_ModuleVersion_t Exti_Get_ModuleVersion( void )
  * \note Lines 5 - 9 and 10 - 15 share one NVIC vector - the priority of the
  *       vector is set by the last initialized line of the group.
  *
- * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -377,10 +377,10 @@ exti_RequestState_t Exti_Init( exti_PeriphConfig_t * const extiConfig )
  * flag, removes user callback, connects the line back to port A (reset value)
  * and configures the pin as analog. NVIC vector is disabled only when no other
  * line sharing the vector (EXTI9_5, EXTI15_10) is enabled. NVIC handler stays
- * registered (NVIC module does not accept NULL handler), it is not called
+ * registered (NVIC module does not accept EXTI_NULL_PTR handler), it is not called
  * while the NVIC vector is disabled.
  *
- * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -477,7 +477,7 @@ void Exti_Task( void )
  * Priority is set to \ref EXTI_DEFAULT_IRQ_PRIO
  * No callback address is used
  *
- * \param extiConfig [out]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [out]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -521,7 +521,9 @@ static inline void Exti_IsrHandler( exti_PinId_t lineId )
 {
     const uint32_t extiLine = exti_PinConf[ lineId ].ExtiLine;
 
-    if( 0u != LL_EXTI_IsActiveFlag_0_31( extiLine ) )
+    const uint32_t activeFlag = LL_EXTI_IsActiveFlag_0_31( extiLine );
+
+    if( 0u != activeFlag )
     {
         LL_EXTI_ClearFlag_0_31( extiLine );
 

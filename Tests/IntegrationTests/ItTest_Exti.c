@@ -306,7 +306,7 @@ void It_Exti_Init_OtherPortSameLine_EdgeOnPinIgnored( void )
  * 3. Generates rising edge.
  *
  * \par Expected results
- * - No crash in step 1 (NULL callback is not called).
+ * - No crash in step 1 (EXTI_NULL_PTR callback is not called).
  * - Step 2: callback not called - no pending edge from previous configuration.
  * - Step 3: callback called once.
  */
@@ -431,7 +431,7 @@ void It_Exti_Deinit_InitializedLine_EdgesIgnoredPinAnalog( void )
 /**
  * \brief   Exti_Init() on target rejects invalid configurations.
  *
- * \details Calls Exti_Init() with NULL configuration, invalid pin and priority
+ * \details Calls Exti_Init() with EXTI_NULL_PTR configuration, invalid pin and priority
  *          0xFFFF (out of NVIC range).
  *
  * \par Expected results
@@ -463,7 +463,7 @@ void It_Exti_Init_InvalidConfig_ReturnsError( void )
  * \param portId      [in]: EXTI port
  * \param triggerEdge [in]: Trigger edge(s)
  * \param pinPull     [in]: Pull resistor (initial pin level)
- * \param callback    [in]: User callback, can be NULL
+ * \param callback    [in]: User callback, can be EXTI_NULL_PTR
  */
 static void ItExti_Init_Line( exti_PortId_t portId,
                               exti_TriggerEdge_t triggerEdge,
