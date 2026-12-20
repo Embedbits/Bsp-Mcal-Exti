@@ -39,6 +39,31 @@ Different families are maintained in separate branches; users can switch to the 
 - `exti_RequestState_t Exti_Get_DefaultConfig ( exti_PeriphConfig_t * const extiConfig );`  
   Retrieves a default configuration structure for EXTI initialization.
 
+### Peripheral event lines
+
+- `exti_RequestState_t Exti_Set_LineActive ( exti_LineId_t lineId, const exti_LineConfig_t * const lineConfig );`  
+  Enables a peripheral event line as wake-up with interrupt, event or both (configurable line: trigger edge(s),
+  direct line: `EXTI_TRIGGER_EDGE_NONE`).
+- `exti_RequestState_t Exti_Set_LineInactive ( exti_LineId_t lineId );`  
+  Masks the line and clears the triggers of a configurable line.
+- `exti_RequestState_t Exti_Set_LinePendingClear ( exti_LineId_t lineId );`  
+  Clears the pending flag of a configurable line.
+- `exti_RequestState_t Exti_Get_LineType ( exti_LineId_t lineId, exti_LineType_t * const lineType );`  
+  Reports whether the line is configurable or direct.
+- `exti_RequestState_t Exti_Get_LinePending ( exti_LineId_t lineId, exti_TriggerEdge_t * const pendingEdge );`  
+  Reads the pending state of a configurable line (the configured edge(s) when pending, `EXTI_TRIGGER_EDGE_NONE`
+  otherwise - STM32H7 has one pending flag per line for both edges).
+
+STM32H7 lines (`exti_LineId_t`, the lines used by the Mcal modules of the family): PVD / AVD (16), RTC alarms (17),
+RTC tamper / timestamp / LSE CSS (18), RTC wakeup (19), COMP1 (20), COMP2 (21), LPTIM1 .. LPTIM5 wakeup (47, 48, 50,
+52, 53), LPTIM2 / LPTIM3 output (49, 51), HDMI-CEC wakeup (85, 54 on STM32H7R / H7S), DTS wakeup (88, 77 on
+STM32H7R / H7S); every item exists only where the peripheral exists. The masks and the pending flag are those of
+the core the code runs on: CPU1 registers on the Cortex-M7 and the single-core lines, CPU2 registers (C2IMR / C2EMR
+/ C2PR) on the Cortex-M4 of the dual-core lines (CMSIS `CORE_CM4`); the trigger registers are common for both cores.
+The D3 domain pending mask (D3PMR / D3PCR, wake-up of the D3 domain alone) is not part of this version. The other
+event inputs of the device (wake-up of the USART / I2C / SPI ..., interrupts of the D3 peripherals) are not in the
+list yet.
+
 ---
 
 ## Usage Notes

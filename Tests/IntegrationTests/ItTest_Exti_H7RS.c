@@ -281,7 +281,7 @@ void It_Exti_Init_OtherPortSameLine_EdgeOnPinIgnored( void )
  * 3. Generates rising edge.
  *
  * \par Expected results
- * - No crash in step 1 (NULL callback is not called).
+ * - No crash in step 1 (EXTI_NULL_PTR callback is not called).
  * - Step 2: callback not called - no pending edge from previous configuration.
  * - Step 3: callback called once.
  */
@@ -343,7 +343,7 @@ void It_Exti_Deinit_InitializedLine_EdgesIgnoredPinAnalog( void )
 /**
  * \brief   Exti_Init() on target rejects invalid configurations.
  *
- * \details Calls Exti_Init() with NULL configuration, invalid pin and priority
+ * \details Calls Exti_Init() with EXTI_NULL_PTR configuration, invalid pin and priority
  *          0xFFFF (out of NVIC range).
  *
  * \par Expected results
@@ -367,6 +367,37 @@ void It_Exti_Init_InvalidConfig_ReturnsError( void )
     TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Init( &extiConfig ) );
 }
 
+/*------------------------- Peripheral event lines ----------------------------*/
+
+/**
+ * \brief   Exti_Set_LineActive() configures line 16 (PVD/AVD) on the real EXTI registers.
+ *
+ * \details Activates line 16 with interrupt mode and rising edge, reads the pending state, clears the
+ *          pending flag, then deactivates it. PVD/AVD monitoring itself is not enabled by this test (PWR
+ *          module), so the line is not expected to assert - the test proves the register access of the
+ *          peripheral event line API on real hardware.
+ *
+ * \par Expected results
+ * - Exti_Get_LineType() reports EXTI_LINE_TYPE_CONFIGURABLE.
+ * - Exti_Set_LineActive(), Exti_Get_LinePending() (after the clear: EXTI_TRIGGER_EDGE_NONE),
+ *   Exti_Set_LinePendingClear() and Exti_Set_LineInactive() all return EXTI_REQUEST_OK.
+ */
+void It_Exti_SetLineActive_PvdAvd_ConfigAndReadback( void )
+{
+    exti_LineConfig_t  lineConfig  = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_RAISING };
+    exti_LineType_t    lineType    = EXTI_LINE_TYPE_DIRECT;
+    exti_TriggerEdge_t pendingEdge = EXTI_TRIGGER_EDGE_BOTH;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LineType( EXTI_LINE_PVD_AVD, &lineType ) );
+    TEST_ASSERT_EQUAL( EXTI_LINE_TYPE_CONFIGURABLE, lineType );
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LinePendingClear( EXTI_LINE_PVD_AVD ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LinePending( EXTI_LINE_PVD_AVD, &pendingEdge ) );
+    TEST_ASSERT_EQUAL( EXTI_TRIGGER_EDGE_NONE, pendingEdge );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineInactive( EXTI_LINE_PVD_AVD ) );
+}
+
 /* ========================== LOCAL FUNCTIONS =============================== */
 
 /**
@@ -375,7 +406,7 @@ void It_Exti_Init_InvalidConfig_ReturnsError( void )
  * \param portId      [in]: EXTI port
  * \param triggerEdge [in]: Trigger edge(s)
  * \param pinPull     [in]: Pull resistor (initial pin level)
- * \param callback    [in]: User callback, can be NULL
+ * \param callback    [in]: User callback, can be EXTI_NULL_PTR
  */
 static void ItExti_Init_Line( exti_PortId_t portId,
                               exti_TriggerEdge_t triggerEdge,

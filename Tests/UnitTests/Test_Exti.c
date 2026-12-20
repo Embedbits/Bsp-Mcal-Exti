@@ -107,7 +107,7 @@ void setUp( void )
 
     for( uint32_t irqId = 0u; NVIC_PERIPH_IRQ_SIZE > irqId; irqId++ )
     {
-        utExti_IrqIsr[ irqId ] = NULL;
+        utExti_IrqIsr[ irqId ] = EXTI_NULL_PTR;
     }
 
     utExti_LastHandlerIrq   = NVIC_PERIPH_IRQ_SIZE;
@@ -171,24 +171,24 @@ void Ut_Exti_Get_DefaultConfig_ReturnsDefaults( void )
 
 
 /**
- * \brief   Exti_Get_DefaultConfig() rejects NULL pointer.
+ * \brief   Exti_Get_DefaultConfig() rejects EXTI_NULL_PTR pointer.
  *
- * \details Calls Exti_Get_DefaultConfig() with NULL pointer.
+ * \details Calls Exti_Get_DefaultConfig() with EXTI_NULL_PTR pointer.
  *
  * \par Expected results
  * - EXTI_REQUEST_ERROR is returned.
  */
 void Ut_Exti_Get_DefaultConfig_NullPtr_ReturnsError( void )
 {
-    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_DefaultConfig( NULL ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_DefaultConfig( EXTI_NULL_PTR ) );
 }
 
 /* ============================ INITIALIZATION ============================== */
 
 /**
- * \brief   Exti_Init() rejects NULL configuration.
+ * \brief   Exti_Init() rejects EXTI_NULL_PTR configuration.
  *
- * \details Calls Exti_Init() with NULL pointer.
+ * \details Calls Exti_Init() with EXTI_NULL_PTR pointer.
  *
  * \par Expected results
  * - EXTI_REQUEST_ERROR is returned.
@@ -196,7 +196,7 @@ void Ut_Exti_Get_DefaultConfig_NullPtr_ReturnsError( void )
  */
 void Ut_Exti_Init_NullConfig_ReturnsErrorWithoutAccess( void )
 {
-    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Init( NULL ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Init( EXTI_NULL_PTR ) );
 }
 
 
@@ -770,14 +770,14 @@ void Ut_Exti_Isr_SharedVector_DispatchesToPendingLine( void )
  *          and calls ISR.
  *
  * \par Expected results
- * - No callback call (no NULL pointer call).
+ * - No callback call (no EXTI_NULL_PTR pointer call).
  * - PR is written with line 2 bit (flag cleared, no endless interrupt).
  */
 void Ut_Exti_Isr_NoCallback_ClearsFlagWithoutCall( void )
 {
     exti_PeriphConfig_t config = Ut_Exti_Get_Config( EXTI_PIN_2, EXTI_TRIGGER_EDGE_FALLING );
 
-    config.ExtiCallback = NULL;
+    config.ExtiCallback = EXTI_NULL_PTR;
 
     Ut_Exti_Expect_Init( EXTI_PIN_2, GPIO_PORT_C, GPIO_PIN_PULL_UP, GPIO_PIN_SPEED_HIGH, UT_EXTI_PRIO );
     TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Init( &config ) );
@@ -921,7 +921,7 @@ void Ut_Exti_Deinit_NvicError_ReturnsErrorButDisablesLine( void )
 /**
  * \brief   Exti_Deinit() rejects invalid configuration.
  *
- * \details Calls Exti_Deinit() with NULL, invalid pin and invalid port.
+ * \details Calls Exti_Deinit() with EXTI_NULL_PTR, invalid pin and invalid port.
  *
  * \par Expected results
  * - EXTI_REQUEST_ERROR is returned in all cases.
@@ -931,7 +931,7 @@ void Ut_Exti_Deinit_InvalidConfig_ReturnsErrorWithoutAccess( void )
 {
     exti_PeriphConfig_t config = Ut_Exti_Get_Config( EXTI_PIN_5, EXTI_TRIGGER_EDGE_FALLING );
 
-    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Deinit( NULL ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Deinit( EXTI_NULL_PTR ) );
 
     config.ExtiPin = EXTI_PIN_CNT;
     TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Deinit( &config ) );
@@ -988,6 +988,477 @@ void Ut_Exti_Isr_OwnVectorLines_EachLineReported( void )
     Exti_Task();
 
     TEST_ASSERT_EQUAL_HEX32( imrValue, EXTI->IMR1 );
+}
+
+/* ========================= PERIPHERAL EVENT LINES ========================== */
+
+/**
+ * \brief   Exti_Set_LineActive() enables interrupt mask and trigger of a
+ *          configurable line.
+ *
+ * \details Activates line 16 (PVD/AVD, configurable) with interrupt mode and
+ *          both trigger edges.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - RTSR1 and FTSR1 contain the line 16 bit, IMR1 contains the line 16 bit,
+ *   EMR1 is 0.
+ * - The pending flag PR1 of line 16 is not touched (activation does not clear
+ *   pending, only \ref Exti_Set_LinePendingClear does).
+ */
+void Ut_Exti_Set_LineActive_ConfigurableInterrupt_SetsTriggerAndImr( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_BOTH };
+
+    EXTI->PR1 = LL_EXTI_LINE_16;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->RTSR1 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->FTSR1 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->IMR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u,              EXTI->EMR1 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->PR1 );  /* Preset pending kept, not cleared */
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() enables only the event mask of a configurable line.
+ *
+ * \details Activates line 16 with event mode and falling edge.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - EMR1 contains the line 16 bit, IMR1 is 0.
+ * - FTSR1 contains the line 16 bit, RTSR1 is 0.
+ */
+void Ut_Exti_Set_LineActive_ConfigurableEvent_SetsEmrOnly( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_EVENT, .TriggerEdge = EXTI_TRIGGER_EDGE_FALLING };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->EMR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u,              EXTI->IMR1 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->FTSR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u,              EXTI->RTSR1 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() enables both masks when mode is both.
+ *
+ * \details Activates line 16 with both mode and rising edge.
+ *
+ * \par Expected results
+ * - IMR1 and EMR1 both contain the line 16 bit.
+ */
+void Ut_Exti_Set_LineActive_ConfigurableBothMode_SetsImrAndEmr( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_BOTH, .TriggerEdge = EXTI_TRIGGER_EDGE_RAISING };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->IMR1 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->EMR1 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() rejects a configurable line without trigger edge.
+ *
+ * \details Activates line 16 with \ref EXTI_TRIGGER_EDGE_NONE.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned, IMR1 and RTSR1 are not written.
+ */
+void Ut_Exti_Set_LineActive_ConfigurableNoEdge_ReturnsErrorWithoutAccess( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_NONE };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->IMR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->RTSR1 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() enables masks of a direct line without
+ *          touching trigger registers.
+ *
+ * \details Activates line 47 (LPTIM1 wakeup, direct, register group 32 .. 63)
+ *          with both mode and \ref EXTI_TRIGGER_EDGE_NONE.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - IMR2 and EMR2 contain the line 47 bit.
+ * - RTSR2, FTSR2 and PR2 stay 0 (direct line has no trigger / pending).
+ */
+void Ut_Exti_Set_LineActive_DirectLine_SetsMasksOnly( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_BOTH, .TriggerEdge = EXTI_TRIGGER_EDGE_NONE };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_LPTIM1, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_47, EXTI->IMR2 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_47, EXTI->EMR2 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->RTSR2 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->FTSR2 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->PR2 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() rejects a direct line with a trigger edge.
+ *
+ * \details Activates line 47 with falling edge.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned, IMR2 is not written.
+ */
+void Ut_Exti_Set_LineActive_DirectLineWithEdge_ReturnsErrorWithoutAccess( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_FALLING };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineActive( EXTI_LINE_LPTIM1, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->IMR2 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() maps lines 32 .. 63 to the second register group.
+ *
+ * \details Activates line 49 (LPTIM2 output / channel 1, configurable, register
+ *          group 32 .. 63) with interrupt mode and rising edge.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - RTSR2 and IMR2 contain the line 49 bit, group 0 .. 31 registers stay 0.
+ */
+void Ut_Exti_Set_LineActive_RegGroup32_63_SetsSecondGroupRegisters( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_RAISING };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_LPTIM2_CH1, &lineConfig ) );
+
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_49, EXTI->RTSR2 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_49, EXTI->IMR2 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->IMR1 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() uses the register group of the HDMI-CEC wakeup line of the family.
+ *
+ * \details Activates the HDMI-CEC wakeup line (configurable) with interrupt mode and falling edge: line 85
+ *          (register group 64 .. 95) on STM32H7, line 54 (register group 32 .. 63) on STM32H7R / H7S.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned, FTSR and IMR of the group contain the bit of the line.
+ */
+void Ut_Exti_Set_LineActive_CecLine_SetsRegistersOfFamilyGroup( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_FALLING };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineActive( EXTI_LINE_CEC_WKUP, &lineConfig ) );
+
+#if defined(STM32H7RS)
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_54, EXTI->FTSR2 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_54, EXTI->IMR2 );
+#else
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_85, EXTI->FTSR3 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_85, EXTI->IMR3 );
+#endif /* STM32H7RS */
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() rejects EXTI_NULL_PTR configuration.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned.
+ */
+void Ut_Exti_Set_LineActive_NullConfig_ReturnsError( void )
+{
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, EXTI_NULL_PTR ) );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() rejects an invalid line identification.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned, no register is written.
+ */
+void Ut_Exti_Set_LineActive_InvalidLineId_ReturnsErrorWithoutAccess( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = EXTI_LINE_MODE_INTERRUPT, .TriggerEdge = EXTI_TRIGGER_EDGE_BOTH };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineActive( EXTI_LINE_CNT, &lineConfig ) );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->IMR1 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineActive() rejects an invalid line mode or trigger edge value.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned in both cases.
+ */
+void Ut_Exti_Set_LineActive_InvalidModeOrEdge_ReturnsError( void )
+{
+    exti_LineConfig_t lineConfig = { .LineMode = (exti_LineMode_t)( EXTI_LINE_MODE_BOTH + 1u ),
+                                     .TriggerEdge = EXTI_TRIGGER_EDGE_BOTH };
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+
+    lineConfig.LineMode    = EXTI_LINE_MODE_INTERRUPT;
+    lineConfig.TriggerEdge = (exti_TriggerEdge_t)( EXTI_TRIGGER_EDGE_NONE + 1u );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineActive( EXTI_LINE_PVD_AVD, &lineConfig ) );
+}
+
+
+/**
+ * \brief   Exti_Set_LineInactive() disables masks and trigger of a configurable line.
+ *
+ * \details Presets IMR1, EMR1, RTSR1, FTSR1 and PR1 bit of line 16, deactivates the line.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - IMR1, EMR1, RTSR1, FTSR1 of line 16 are cleared, the pending flag is not
+ *   touched (only \ref Exti_Set_LinePendingClear clears it).
+ */
+void Ut_Exti_Set_LineInactive_ConfigurableLine_ClearsMasksAndTrigger( void )
+{
+    EXTI->IMR1  = LL_EXTI_LINE_16;
+    EXTI->EMR1  = LL_EXTI_LINE_16;
+    EXTI->RTSR1 = LL_EXTI_LINE_16;
+    EXTI->FTSR1 = LL_EXTI_LINE_16;
+    EXTI->PR1   = LL_EXTI_LINE_16;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineInactive( EXTI_LINE_PVD_AVD ) );
+
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->IMR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->EMR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->RTSR1 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->FTSR1 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->PR1 );  /* Preset pending kept, not cleared */
+}
+
+
+/**
+ * \brief   Exti_Set_LineInactive() disables masks of a direct line without
+ *          touching pending flags.
+ *
+ * \details Presets IMR2, EMR2 and PR2 bit of line 47, deactivates the line.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - IMR2, EMR2 of line 47 are cleared.
+ * - PR2 keeps the preset bit (direct line has no pending flag in the EXTI).
+ */
+void Ut_Exti_Set_LineInactive_DirectLine_ClearsMasksOnly( void )
+{
+    EXTI->IMR2 = LL_EXTI_LINE_47;
+    EXTI->EMR2 = LL_EXTI_LINE_47;
+    EXTI->PR2  = LL_EXTI_LINE_47;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LineInactive( EXTI_LINE_LPTIM1 ) );
+
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->IMR2 );
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->EMR2 );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_47, EXTI->PR2 );
+}
+
+
+/**
+ * \brief   Exti_Set_LineInactive() rejects an invalid line identification.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned.
+ */
+void Ut_Exti_Set_LineInactive_InvalidLineId_ReturnsError( void )
+{
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LineInactive( EXTI_LINE_CNT ) );
+}
+
+
+/**
+ * \brief   Exti_Set_LinePendingClear() clears the pending flag of a configurable line.
+ *
+ * \details Clears the pending flag of line 16 (write 1 to clear, RegMem keeps the written value).
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned, PR1 of line 16 is written.
+ */
+void Ut_Exti_Set_LinePendingClear_ConfigurableLine_ClearsFlags( void )
+{
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Set_LinePendingClear( EXTI_LINE_PVD_AVD ) );
+
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->PR1 );
+}
+
+
+/**
+ * \brief   Exti_Set_LinePendingClear() rejects a direct line.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned, PR2 is not written.
+ */
+void Ut_Exti_Set_LinePendingClear_DirectLine_ReturnsErrorWithoutAccess( void )
+{
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LinePendingClear( EXTI_LINE_LPTIM1 ) );
+
+    TEST_ASSERT_EQUAL_HEX32( 0u, EXTI->PR2 );
+}
+
+
+/**
+ * \brief   Exti_Set_LinePendingClear() rejects an invalid line identification.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned.
+ */
+void Ut_Exti_Set_LinePendingClear_InvalidLineId_ReturnsError( void )
+{
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Set_LinePendingClear( EXTI_LINE_CNT ) );
+}
+
+
+/**
+ * \brief   Exti_Get_LineType() reports a configurable line.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned, lineType is \ref EXTI_LINE_TYPE_CONFIGURABLE.
+ */
+void Ut_Exti_Get_LineType_ConfigurableLine_ReturnsConfigurable( void )
+{
+    exti_LineType_t lineType;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LineType( EXTI_LINE_PVD_AVD, &lineType ) );
+    TEST_ASSERT_EQUAL( EXTI_LINE_TYPE_CONFIGURABLE, lineType );
+}
+
+
+/**
+ * \brief   Exti_Get_LineType() reports a direct line.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned, lineType is \ref EXTI_LINE_TYPE_DIRECT.
+ */
+void Ut_Exti_Get_LineType_DirectLine_ReturnsDirect( void )
+{
+    exti_LineType_t lineType;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LineType( EXTI_LINE_LPTIM1, &lineType ) );
+    TEST_ASSERT_EQUAL( EXTI_LINE_TYPE_DIRECT, lineType );
+}
+
+
+/**
+ * \brief   Exti_Get_LineType() rejects EXTI_NULL_PTR pointer and invalid line identification.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned in both cases.
+ */
+void Ut_Exti_Get_LineType_NullPtrOrInvalidLineId_ReturnsError( void )
+{
+    exti_LineType_t lineType;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_LineType( EXTI_LINE_PVD_AVD, EXTI_NULL_PTR ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_LineType( EXTI_LINE_CNT, &lineType ) );
+}
+
+
+/**
+ * \brief   Exti_Get_LineType() reports a type for every line of the device line.
+ *
+ * \details Reads the type of every line of \ref exti_LineId_t.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned for every line present on the device line. The
+ *   compile-time assertion in Exti.c already checks that the table size matches
+ *   \ref EXTI_LINE_CNT of the device line, this test proves every row of the
+ *   table is reachable by its line identification at run time (presence /
+ *   absence of a line is decided by the peripheral macros guarding the row).
+ */
+void Ut_Exti_Get_LineType_AllLines_ReturnsOkForEveryLine( void )
+{
+    for( uint32_t lineId = 0u; EXTI_LINE_CNT > lineId; lineId++ )
+    {
+        exti_LineType_t lineType;
+
+        TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LineType( (exti_LineId_t)lineId, &lineType ) );
+    }
+}
+
+
+/**
+ * \brief   Exti_Get_LinePending() reports the configured edge(s) of a pending configurable line.
+ *
+ * \details STM32H7 has one pending flag per line: presets PR1 bit of line 16 with the rising, falling and both
+ *          triggers configured, then clears PR1.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_OK is returned.
+ * - A pending line reports its configured edge(s), the flag is not cleared by the read; a line that is not
+ *   pending reports \ref EXTI_TRIGGER_EDGE_NONE.
+ */
+void Ut_Exti_Get_LinePending_ConfigurableLine_ReturnsPendingEdge( void )
+{
+    exti_TriggerEdge_t pendingEdge;
+
+    EXTI->PR1   = LL_EXTI_LINE_16;
+    EXTI->RTSR1 = LL_EXTI_LINE_16;
+    EXTI->FTSR1 = 0u;
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LinePending( EXTI_LINE_PVD_AVD, &pendingEdge ) );
+    TEST_ASSERT_EQUAL( EXTI_TRIGGER_EDGE_RAISING, pendingEdge );
+    TEST_ASSERT_EQUAL_HEX32( LL_EXTI_LINE_16, EXTI->PR1 );  /* Not cleared by the read */
+
+    EXTI->RTSR1 = 0u;
+    EXTI->FTSR1 = LL_EXTI_LINE_16;
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LinePending( EXTI_LINE_PVD_AVD, &pendingEdge ) );
+    TEST_ASSERT_EQUAL( EXTI_TRIGGER_EDGE_FALLING, pendingEdge );
+
+    EXTI->RTSR1 = LL_EXTI_LINE_16;
+    EXTI->FTSR1 = LL_EXTI_LINE_16;
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LinePending( EXTI_LINE_PVD_AVD, &pendingEdge ) );
+    TEST_ASSERT_EQUAL( EXTI_TRIGGER_EDGE_BOTH, pendingEdge );
+
+    EXTI->PR1 = 0u;
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_OK, Exti_Get_LinePending( EXTI_LINE_PVD_AVD, &pendingEdge ) );
+    TEST_ASSERT_EQUAL( EXTI_TRIGGER_EDGE_NONE, pendingEdge );
+}
+
+
+/**
+ * \brief   Exti_Get_LinePending() rejects a direct line.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned.
+ */
+void Ut_Exti_Get_LinePending_DirectLine_ReturnsErrorWithoutAccess( void )
+{
+    exti_TriggerEdge_t pendingEdge = EXTI_TRIGGER_EDGE_NONE;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_LinePending( EXTI_LINE_LPTIM1, &pendingEdge ) );
+}
+
+
+/**
+ * \brief   Exti_Get_LinePending() rejects EXTI_NULL_PTR pointer and invalid line identification.
+ *
+ * \par Expected results
+ * - EXTI_REQUEST_ERROR is returned in both cases.
+ */
+void Ut_Exti_Get_LinePending_NullPtrOrInvalidLineId_ReturnsError( void )
+{
+    exti_TriggerEdge_t pendingEdge;
+
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_LinePending( EXTI_LINE_PVD_AVD, EXTI_NULL_PTR ) );
+    TEST_ASSERT_EQUAL( EXTI_REQUEST_ERROR, Exti_Get_LinePending( EXTI_LINE_CNT, &pendingEdge ) );
 }
 
 
@@ -1127,7 +1598,7 @@ static void Ut_Exti_Expect_PinLevel( gpio_PortId_t gpioPort, exti_PinId_t pinId,
 
     returnedLevel[ returnedIdx ] = pinLevel;
 
-    Gpio_Get_PinLevel_ExpectAndReturn( gpioPort, (gpio_PinId_t)pinId, NULL, GPIO_REQUEST_OK );
+    Gpio_Get_PinLevel_ExpectAndReturn( gpioPort, (gpio_PinId_t)pinId, EXTI_NULL_PTR, GPIO_REQUEST_OK );
     Gpio_Get_PinLevel_IgnoreArg_pinLevel();
     Gpio_Get_PinLevel_ReturnThruPtr_pinLevel( &returnedLevel[ returnedIdx ] );
 

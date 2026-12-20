@@ -13,6 +13,11 @@
  *    Priority of the shared vector is the priority of the last initialized
  *    line of the group. STM32H7R / H7S: every line has its own vector EXTI0 -
  *    EXTI15.
+ *  - Peripheral event lines (\ref exti_LineId_t): masks and pending flags of
+ *    the core the code runs on - CPU1 registers, CPU2 registers (C2IMR /
+ *    C2EMR / C2PR) on the Cortex-M4 of the dual-core lines (CORE_CM4); the
+ *    trigger registers are common. The D3 domain pending mask (D3PMR / D3PCR)
+ *    is not used.
  */
 /* ============================== INCLUDES ================================== */
 #include "Exti.h"                           /* Self include                   */
@@ -49,17 +54,49 @@ typedef struct
 /** \brief Runtime state of the line. */
 typedef struct
 {
-    exti_PinId_t            ExtiPinId;       /**< Line identification               */
-    exti_ExtiIsrCallback_t *ExtiIsrCallback; /**< User callback, can be NULL        */
-    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Configured trigger edge(s)        */
-    gpio_PortId_t           GpioPortId;      /**< Port connected to the line        */
+    exti_PinId_t            ExtiPinId;       /**< Line identification                 */
+    exti_ExtiIsrCallback_t *ExtiIsrCallback; /**< User callback, can be EXTI_NULL_PTR */
+    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Configured trigger edge(s)          */
+    gpio_PortId_t           GpioPortId;      /**< Port connected to the line          */
 }   exti_LineState_t;
+
+
+/** \brief Register group of an EXTI line (32 lines per register) */
+typedef enum
+{
+    EXTI_LINE_REG_GROUP_0_31 = 0u, /**< Lines 0 .. 31: IMR1, EMR1, RTSR1, FTSR1, PR1   */
+    EXTI_LINE_REG_GROUP_32_63,     /**< Lines 32 .. 63: IMR2, EMR2, RTSR2, FTSR2, PR2  */
+    EXTI_LINE_REG_GROUP_64_95      /**< Lines 64 .. 95: IMR3, EMR3, RTSR3, FTSR3, PR3  */
+}   exti_LineRegGroup_t;
+
+
+/** \brief Configuration of a peripheral event line */
+typedef struct
+{
+    exti_LineId_t       LineId;   /**< Line identification (index check of the table) */
+    uint32_t            LineMask; /**< Bit of the line in the registers of its group  */
+    exti_LineRegGroup_t RegGroup; /**< Register group of the line                     */
+    exti_LineType_t     LineType; /**< Configurable or direct line                    */
+}   exti_LineConfStruct_t;
 
 /* ======================== FORWARD DECLARATIONS ============================ */
 
 static inline void          Exti_IsrHandler         ( exti_PinId_t lineId );
 static exti_TriggerEdge_t   Exti_Get_DetectedEdge   ( exti_PinId_t lineId );
 static void                 Exti_Set_LineSource     ( uint32_t sysPortReg, uint32_t sysLine );
+
+static const exti_LineConfStruct_t * Exti_Get_LineConf     ( exti_LineId_t lineId );
+static void                 Exti_Line_Set_Triggers  ( const exti_LineConfStruct_t * const lineConf,
+                                                      exti_TriggerEdge_t triggerEdge );
+static exti_TriggerEdge_t   Exti_Line_Get_Triggers  ( const exti_LineConfStruct_t * const lineConf );
+static void                 Exti_Core_Set_ItMask    ( exti_LineRegGroup_t regGroup,
+                                                      uint32_t lineMask,
+                                                      exti_FunctionState_t maskState );
+static void                 Exti_Core_Set_EventMask ( exti_LineRegGroup_t regGroup,
+                                                      uint32_t lineMask,
+                                                      exti_FunctionState_t maskState );
+static void                 Exti_Core_Set_PendingClear( exti_LineRegGroup_t regGroup, uint32_t lineMask );
+static uint32_t             Exti_Core_Get_Pending   ( exti_LineRegGroup_t regGroup, uint32_t lineMask );
 
 static void Exti_Line0_IsrHandler( void );
 static void Exti_Line1_IsrHandler( void );
@@ -273,6 +310,56 @@ static exti_PortConfigStruct_t const    exti_PortConf[ EXTI_PORT_CNT ] =
 #endif
 };
 
+
+/** \brief Peripheral event lines in the order of \ref exti_LineId_t (sources: see \ref exti_LineId_t) */
+static const exti_LineConfStruct_t exti_LineConf[] =
+{
+  { .LineId = EXTI_LINE_PVD_AVD    , .LineMask = LL_EXTI_LINE_16 , .RegGroup = EXTI_LINE_REG_GROUP_0_31  , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+  { .LineId = EXTI_LINE_RTC_ALARM  , .LineMask = LL_EXTI_LINE_17 , .RegGroup = EXTI_LINE_REG_GROUP_0_31  , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+  { .LineId = EXTI_LINE_RTC_TAMP   , .LineMask = LL_EXTI_LINE_18 , .RegGroup = EXTI_LINE_REG_GROUP_0_31  , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+  { .LineId = EXTI_LINE_RTC_WKUP   , .LineMask = LL_EXTI_LINE_19 , .RegGroup = EXTI_LINE_REG_GROUP_0_31  , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#if defined(COMP1)
+  { .LineId = EXTI_LINE_COMP1      , .LineMask = LL_EXTI_LINE_20 , .RegGroup = EXTI_LINE_REG_GROUP_0_31  , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#endif
+#if defined(COMP2)
+  { .LineId = EXTI_LINE_COMP2      , .LineMask = LL_EXTI_LINE_21 , .RegGroup = EXTI_LINE_REG_GROUP_0_31  , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#endif
+#if defined(LPTIM1)
+  { .LineId = EXTI_LINE_LPTIM1     , .LineMask = LL_EXTI_LINE_47 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+#endif
+#if defined(LPTIM2)
+  { .LineId = EXTI_LINE_LPTIM2     , .LineMask = LL_EXTI_LINE_48 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+  { .LineId = EXTI_LINE_LPTIM2_CH1 , .LineMask = LL_EXTI_LINE_49 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#endif
+#if defined(LPTIM3)
+  { .LineId = EXTI_LINE_LPTIM3     , .LineMask = LL_EXTI_LINE_50 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+  { .LineId = EXTI_LINE_LPTIM3_CH1 , .LineMask = LL_EXTI_LINE_51 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#endif
+#if defined(LPTIM4)
+  { .LineId = EXTI_LINE_LPTIM4     , .LineMask = LL_EXTI_LINE_52 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+#endif
+#if defined(LPTIM5)
+  { .LineId = EXTI_LINE_LPTIM5     , .LineMask = LL_EXTI_LINE_53 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+#endif
+#if defined(CEC)
+#if defined(STM32H7RS)
+  { .LineId = EXTI_LINE_CEC_WKUP   , .LineMask = LL_EXTI_LINE_54 , .RegGroup = EXTI_LINE_REG_GROUP_32_63 , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#else
+  { .LineId = EXTI_LINE_CEC_WKUP   , .LineMask = LL_EXTI_LINE_85 , .RegGroup = EXTI_LINE_REG_GROUP_64_95 , .LineType = EXTI_LINE_TYPE_CONFIGURABLE },
+#endif /* STM32H7RS */
+#endif
+#if defined(DTS)
+#if defined(STM32H7RS)
+  { .LineId = EXTI_LINE_DTS_WKUP   , .LineMask = LL_EXTI_LINE_77 , .RegGroup = EXTI_LINE_REG_GROUP_64_95 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+#else
+  { .LineId = EXTI_LINE_DTS_WKUP   , .LineMask = LL_EXTI_LINE_88 , .RegGroup = EXTI_LINE_REG_GROUP_64_95 , .LineType = EXTI_LINE_TYPE_DIRECT       },
+#endif /* STM32H7RS */
+#endif
+};
+
+_Static_assert( ( sizeof( exti_LineConf ) / sizeof( exti_LineConf[ 0u ] ) ) == EXTI_LINE_CNT,
+                "Exti: exti_LineConf has incorrect size." );
+
 /* ========================= EXPORTED FUNCTIONS ============================= */
 
 /**
@@ -303,7 +390,7 @@ exti_ModuleVersion_t Exti_Get_ModuleVersion( void )
  *       vector is set by the last initialized line of the group (own vector of
  *       every line on STM32H7R / H7S).
  *
- * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -375,8 +462,8 @@ exti_RequestState_t Exti_Init( exti_PeriphConfig_t * const extiConfig )
 
         if( GPIO_REQUEST_OK == gpioRequestState )
         {
-            /* Line interrupt is disabled during configuration */
-            LL_EXTI_DisableIT_0_31( extiLine );
+            /* Line interrupt is disabled during configuration (mask of the own core) */
+            Exti_Core_Set_ItMask( EXTI_LINE_REG_GROUP_0_31, extiLine, EXTI_FUNCTION_INACTIVE );
 
             /* Store line runtime state */
             exti_LineState[ pinId ].ExtiIsrCallback = extiConfig->ExtiCallback;
@@ -410,10 +497,10 @@ exti_RequestState_t Exti_Init( exti_PeriphConfig_t * const extiConfig )
                 /* Rising edge is not used */
             }
 
-            /* -5- Clear pending flag of previous configuration and enable line interrupt */
-            LL_EXTI_ClearFlag_0_31( extiLine );
+            /* -5- Clear pending flag of previous configuration and enable line interrupt (own core) */
+            Exti_Core_Set_PendingClear( EXTI_LINE_REG_GROUP_0_31, extiLine );
 
-            LL_EXTI_EnableIT_0_31( extiLine );
+            Exti_Core_Set_ItMask( EXTI_LINE_REG_GROUP_0_31, extiLine, EXTI_FUNCTION_ACTIVE );
 
             /* -6- Configure NVIC */
             nvicReq = Nvic_Set_PeriphIrq_Prio( exti_PinConf[ pinId ].NvicIrqId, (nvic_IrqPrio_t)extiConfig->ExtiPriority );
@@ -468,10 +555,10 @@ exti_RequestState_t Exti_Init( exti_PeriphConfig_t * const extiConfig )
  * and configures the pin as analog. NVIC vector is disabled only when no other
  * line sharing the vector (EXTI9_5, EXTI15_10) is enabled (always on STM32H7R /
  * H7S - own vector of every line). NVIC handler stays
- * registered (NVIC module does not accept NULL handler), it is not called
+ * registered (NVIC module does not accept EXTI_NULL_PTR handler), it is not called
  * while the NVIC vector is disabled.
  *
- * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [in]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -491,11 +578,11 @@ exti_RequestState_t Exti_Deinit( exti_PeriphConfig_t * const extiConfig )
         gpio_RequestState_t gpioRequestState = GPIO_REQUEST_ERROR;
         gpio_Config_t       gpioConfig       = { 0u };
 
-        /* -1- Disable EXTI line interrupt and triggers, clear pending flag */
-        LL_EXTI_DisableIT_0_31( extiLine );
+        /* -1- Disable EXTI line interrupt (own core) and triggers, clear pending flag (own core) */
+        Exti_Core_Set_ItMask( EXTI_LINE_REG_GROUP_0_31, extiLine, EXTI_FUNCTION_INACTIVE );
         LL_EXTI_DisableFallingTrig_0_31( extiLine );
         LL_EXTI_DisableRisingTrig_0_31( extiLine );
-        LL_EXTI_ClearFlag_0_31( extiLine );
+        Exti_Core_Set_PendingClear( EXTI_LINE_REG_GROUP_0_31, extiLine );
 
         /* Remove line runtime state */
         exti_LineState[ pinId ].ExtiIsrCallback = EXTI_NULL_PTR;
@@ -568,7 +655,7 @@ void Exti_Task( void )
  * Priority is set to \ref EXTI_DEFAULT_IRQ_PRIO
  * No callback address is used
  *
- * \param extiConfig [out]: Pointer to external interrupt configuration structure. Must not be NULL.
+ * \param extiConfig [out]: Pointer to external interrupt configuration structure. Must not be EXTI_NULL_PTR.
  *
  * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
  *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
@@ -597,6 +684,282 @@ exti_RequestState_t Exti_Get_DefaultConfig( exti_PeriphConfig_t * const extiConf
     return ( retState );
 }
 
+
+/**
+ * \brief Activates a peripheral event line (\ref exti_LineId_t).
+ *
+ * Enables the line as wake-up with interrupt, event or both for the core the
+ * code runs on (CPU1 registers, CPU2 registers on the Cortex-M4 of the
+ * dual-core lines). A configurable line requires a trigger edge: both masks
+ * are disabled, the rising / falling triggers are set as requested and then
+ * the masks are enabled. A direct line requires \ref EXTI_TRIGGER_EDGE_NONE
+ * (it has no trigger configuration), only the masks are set. The parameters
+ * and the combination of the line type and the trigger edge are checked
+ * before any register is written. The NVIC vector of the line belongs to the
+ * module of the peripheral, it is not configured here. The EXTI block needs
+ * no clock enable.
+ *
+ * \note The pending flag of a configurable line is not touched (a line pending
+ *       from before the activation stays pending) - \ref Exti_Set_LinePendingClear
+ *       is the only function that clears it. The trigger registers are common
+ *       for both cores of the dual-core lines.
+ *
+ * \param lineId     [in]: Peripheral event line, value from \ref exti_LineId_t.
+ * \param lineConfig [in]: Pointer to the line configuration. Must not be EXTI_NULL_PTR.
+ *
+ * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
+ *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
+ */
+exti_RequestState_t Exti_Set_LineActive( exti_LineId_t lineId, const exti_LineConfig_t * const lineConfig )
+{
+    exti_RequestState_t                 retState = EXTI_REQUEST_ERROR;
+    const exti_LineConfStruct_t * const lineConf = Exti_Get_LineConf( lineId );
+
+    if( ( EXTI_NULL_PTR          != lineConf                ) &&
+        ( EXTI_NULL_PTR          != lineConfig              ) &&
+        ( EXTI_LINE_MODE_BOTH    >= lineConfig->LineMode    ) &&
+        ( EXTI_TRIGGER_EDGE_NONE >= lineConfig->TriggerEdge )    )
+    {
+        const exti_TriggerEdge_t triggerEdge = lineConfig->TriggerEdge;
+        exti_FunctionState_t     itState     = EXTI_FUNCTION_INACTIVE;
+        exti_FunctionState_t     eventState  = EXTI_FUNCTION_INACTIVE;
+
+        if( EXTI_LINE_TYPE_CONFIGURABLE == lineConf->LineType )
+        {
+            if( EXTI_TRIGGER_EDGE_NONE != triggerEdge )
+            {
+                /* -1- Masks are disabled during the trigger configuration */
+                Exti_Core_Set_ItMask( lineConf->RegGroup, lineConf->LineMask, EXTI_FUNCTION_INACTIVE );
+                Exti_Core_Set_EventMask( lineConf->RegGroup, lineConf->LineMask, EXTI_FUNCTION_INACTIVE );
+
+                /* -2- Configure trigger edges, the pending flag is not touched */
+                Exti_Line_Set_Triggers( lineConf, triggerEdge );
+
+                retState = EXTI_REQUEST_OK;
+            }
+            else
+            {
+                /* A configurable line requires a trigger edge */
+            }
+        }
+        else
+        {
+            if( EXTI_TRIGGER_EDGE_NONE == triggerEdge )
+            {
+                retState = EXTI_REQUEST_OK;
+            }
+            else
+            {
+                /* A direct line has no trigger edge configuration */
+            }
+        }
+
+        if( EXTI_REQUEST_OK == retState )
+        {
+            if( EXTI_LINE_MODE_EVENT != lineConfig->LineMode )
+            {
+                itState = EXTI_FUNCTION_ACTIVE;
+            }
+            else
+            {
+                /* Interrupt is not requested */
+            }
+
+            if( EXTI_LINE_MODE_INTERRUPT != lineConfig->LineMode )
+            {
+                eventState = EXTI_FUNCTION_ACTIVE;
+            }
+            else
+            {
+                /* Event is not requested */
+            }
+
+            /* -3- Enable the requested masks */
+            Exti_Core_Set_ItMask( lineConf->RegGroup, lineConf->LineMask, itState );
+            Exti_Core_Set_EventMask( lineConf->RegGroup, lineConf->LineMask, eventState );
+        }
+        else
+        {
+            /* Trigger edge does not match the line type, no register access */
+        }
+    }
+    else
+    {
+        retState = EXTI_REQUEST_ERROR;
+    }
+
+    return ( retState );
+}
+
+
+/**
+ * \brief Deactivates a peripheral event line (\ref exti_LineId_t).
+ *
+ * Masks the interrupt and the event of the line for the core the code runs on;
+ * triggers of a configurable line are cleared. A direct line has no triggers in
+ * the EXTI, only the masks are cleared. The pending flag is not touched in either
+ * case - \ref Exti_Set_LinePendingClear is the only function that clears it.
+ *
+ * \param lineId [in]: Peripheral event line, value from \ref exti_LineId_t.
+ *
+ * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
+ *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
+ */
+exti_RequestState_t Exti_Set_LineInactive( exti_LineId_t lineId )
+{
+    exti_RequestState_t                 retState = EXTI_REQUEST_ERROR;
+    const exti_LineConfStruct_t * const lineConf = Exti_Get_LineConf( lineId );
+
+    if( EXTI_NULL_PTR != lineConf )
+    {
+        Exti_Core_Set_ItMask( lineConf->RegGroup, lineConf->LineMask, EXTI_FUNCTION_INACTIVE );
+        Exti_Core_Set_EventMask( lineConf->RegGroup, lineConf->LineMask, EXTI_FUNCTION_INACTIVE );
+
+        if( EXTI_LINE_TYPE_CONFIGURABLE == lineConf->LineType )
+        {
+            Exti_Line_Set_Triggers( lineConf, EXTI_TRIGGER_EDGE_NONE );
+        }
+        else
+        {
+            /* A direct line has no triggers */
+        }
+
+        retState = EXTI_REQUEST_OK;
+    }
+    else
+    {
+        retState = EXTI_REQUEST_ERROR;
+    }
+
+    return ( retState );
+}
+
+
+/**
+ * \brief Clears the pending flag of a configurable peripheral event line.
+ *
+ * The pending flag of the core the code runs on is cleared (PR, C2PR on the
+ * Cortex-M4 of the dual-core lines). A direct line has no pending flag in the
+ * EXTI (the status is in the peripheral), the request is rejected without a
+ * register access.
+ *
+ * \param lineId [in]: Peripheral event line, value from \ref exti_LineId_t.
+ *
+ * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
+ *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
+ */
+exti_RequestState_t Exti_Set_LinePendingClear( exti_LineId_t lineId )
+{
+    exti_RequestState_t                 retState = EXTI_REQUEST_ERROR;
+    const exti_LineConfStruct_t * const lineConf = Exti_Get_LineConf( lineId );
+
+    if( EXTI_NULL_PTR != lineConf )
+    {
+        if( EXTI_LINE_TYPE_CONFIGURABLE == lineConf->LineType )
+        {
+            Exti_Core_Set_PendingClear( lineConf->RegGroup, lineConf->LineMask );
+
+            retState = EXTI_REQUEST_OK;
+        }
+        else
+        {
+            /* A direct line has no pending flag */
+        }
+    }
+    else
+    {
+        retState = EXTI_REQUEST_ERROR;
+    }
+
+    return ( retState );
+}
+
+
+/**
+ * \brief Reports the type of a peripheral event line.
+ *
+ * No register is accessed.
+ *
+ * \param lineId   [in]:  Peripheral event line, value from \ref exti_LineId_t.
+ * \param lineType [out]: Pointer to the line type. Must not be EXTI_NULL_PTR.
+ *
+ * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
+ *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
+ */
+exti_RequestState_t Exti_Get_LineType( exti_LineId_t lineId, exti_LineType_t * const lineType )
+{
+    exti_RequestState_t                 retState = EXTI_REQUEST_ERROR;
+    const exti_LineConfStruct_t * const lineConf = Exti_Get_LineConf( lineId );
+
+    if( ( EXTI_NULL_PTR != lineConf ) &&
+        ( EXTI_NULL_PTR != lineType )    )
+    {
+        *lineType = lineConf->LineType;
+
+        retState = EXTI_REQUEST_OK;
+    }
+    else
+    {
+        retState = EXTI_REQUEST_ERROR;
+    }
+
+    return ( retState );
+}
+
+
+/**
+ * \brief Reads the pending state of a configurable peripheral event line.
+ *
+ * STM32H7 has one pending flag per line for both edges: a pending line reports
+ * its configured trigger edge(s) (\ref EXTI_TRIGGER_EDGE_RAISING, \ref
+ * EXTI_TRIGGER_EDGE_FALLING or \ref EXTI_TRIGGER_EDGE_BOTH), a line that is not
+ * pending reports \ref EXTI_TRIGGER_EDGE_NONE. The flag of the core the code runs
+ * on is read and not cleared (\ref Exti_Set_LinePendingClear clears it). A direct
+ * line has no pending flag in the EXTI, the request is rejected without a register
+ * access.
+ *
+ * \param lineId      [in]:  Peripheral event line, value from \ref exti_LineId_t.
+ * \param pendingEdge [out]: Pointer to the pending edge(s). Must not be EXTI_NULL_PTR.
+ *
+ * \return State of request execution. Returns \ref EXTI_REQUEST_OK if request was
+ *         success, otherwise returns \ref EXTI_REQUEST_ERROR.
+ */
+exti_RequestState_t Exti_Get_LinePending( exti_LineId_t lineId, exti_TriggerEdge_t * const pendingEdge )
+{
+    exti_RequestState_t                 retState = EXTI_REQUEST_ERROR;
+    const exti_LineConfStruct_t * const lineConf = Exti_Get_LineConf( lineId );
+
+    if( ( EXTI_NULL_PTR != lineConf    ) &&
+        ( EXTI_NULL_PTR != pendingEdge )    )
+    {
+        if( EXTI_LINE_TYPE_CONFIGURABLE == lineConf->LineType )
+        {
+            const uint32_t pendingFlag = Exti_Core_Get_Pending( lineConf->RegGroup, lineConf->LineMask );
+
+            if( 0u != pendingFlag )
+            {
+                *pendingEdge = Exti_Line_Get_Triggers( lineConf );
+            }
+            else
+            {
+                *pendingEdge = EXTI_TRIGGER_EDGE_NONE;
+            }
+
+            retState = EXTI_REQUEST_OK;
+        }
+        else
+        {
+            /* A direct line has no pending flag */
+        }
+    }
+    else
+    {
+        retState = EXTI_REQUEST_ERROR;
+    }
+
+    return ( retState );
+}
+
 /* =========================== LOCAL FUNCTIONS ============================== */
 
 /**
@@ -611,11 +974,11 @@ exti_RequestState_t Exti_Get_DefaultConfig( exti_PeriphConfig_t * const extiConf
 static inline void Exti_IsrHandler( exti_PinId_t lineId )
 {
     const uint32_t extiLine    = exti_PinConf[ lineId ].ExtiLine;
-    const uint32_t pendingFlag = LL_EXTI_IsActiveFlag_0_31( extiLine );
+    const uint32_t pendingFlag = Exti_Core_Get_Pending( EXTI_LINE_REG_GROUP_0_31, extiLine );
 
     if( 0u != pendingFlag )
     {
-        LL_EXTI_ClearFlag_0_31( extiLine );
+        Exti_Core_Set_PendingClear( EXTI_LINE_REG_GROUP_0_31, extiLine );
 
         exti_ExtiIsrCallback_t * const userCallback = exti_LineState[ lineId ].ExtiIsrCallback;
 
@@ -689,6 +1052,425 @@ static exti_TriggerEdge_t Exti_Get_DetectedEdge( exti_PinId_t lineId )
     }
 
     return ( retEdge );
+}
+
+
+/**
+ * \brief Returns the table row of a peripheral event line.
+ *
+ * The line identification is checked against the table size and against the
+ * LineId stored in the row, so no register of another line can be accessed.
+ *
+ * \param lineId [in]: Peripheral event line, value from \ref exti_LineId_t.
+ *
+ * \return Pointer to the table row, EXTI_NULL_PTR for an unknown line.
+ */
+static const exti_LineConfStruct_t * Exti_Get_LineConf( exti_LineId_t lineId )
+{
+    const exti_LineConfStruct_t * lineConf = EXTI_NULL_PTR;
+
+    if( EXTI_LINE_CNT > lineId )
+    {
+        if( lineId == exti_LineConf[ lineId ].LineId )
+        {
+            lineConf = &exti_LineConf[ lineId ];
+        }
+        else
+        {
+            /* Table row does not match the line identification */
+        }
+    }
+    else
+    {
+        /* Line identification out of range */
+    }
+
+    return ( lineConf );
+}
+
+
+/**
+ * \brief Sets the rising (RTSRx) and falling (FTSRx) triggers of a configurable peripheral event line.
+ *
+ * The trigger registers are common for both cores of the dual-core lines.
+ * STM32H7R / H7S have no trigger registers for the lines 64 .. 95 (no configurable
+ * line in that group).
+ *
+ * \param lineConf    [in]: Table row of the line.
+ * \param triggerEdge [in]: Required trigger edge(s), \ref EXTI_TRIGGER_EDGE_NONE disables both.
+ */
+static void Exti_Line_Set_Triggers( const exti_LineConfStruct_t * const lineConf, exti_TriggerEdge_t triggerEdge )
+{
+    const uint32_t       lineMask     = lineConf->LineMask;
+    exti_FunctionState_t risingState  = EXTI_FUNCTION_INACTIVE;
+    exti_FunctionState_t fallingState = EXTI_FUNCTION_INACTIVE;
+
+    if( ( EXTI_TRIGGER_EDGE_RAISING == triggerEdge ) ||
+        ( EXTI_TRIGGER_EDGE_BOTH    == triggerEdge )    )
+    {
+        risingState = EXTI_FUNCTION_ACTIVE;
+    }
+    else
+    {
+        /* Rising edge is not used */
+    }
+
+    if( ( EXTI_TRIGGER_EDGE_FALLING == triggerEdge ) ||
+        ( EXTI_TRIGGER_EDGE_BOTH    == triggerEdge )    )
+    {
+        fallingState = EXTI_FUNCTION_ACTIVE;
+    }
+    else
+    {
+        /* Falling edge is not used */
+    }
+
+    if( EXTI_LINE_REG_GROUP_0_31 == lineConf->RegGroup )
+    {
+        if( EXTI_FUNCTION_ACTIVE == risingState )
+        {
+            LL_EXTI_EnableRisingTrig_0_31( lineMask );
+        }
+        else
+        {
+            LL_EXTI_DisableRisingTrig_0_31( lineMask );
+        }
+
+        if( EXTI_FUNCTION_ACTIVE == fallingState )
+        {
+            LL_EXTI_EnableFallingTrig_0_31( lineMask );
+        }
+        else
+        {
+            LL_EXTI_DisableFallingTrig_0_31( lineMask );
+        }
+    }
+    else if( EXTI_LINE_REG_GROUP_32_63 == lineConf->RegGroup )
+    {
+        if( EXTI_FUNCTION_ACTIVE == risingState )
+        {
+            LL_EXTI_EnableRisingTrig_32_63( lineMask );
+        }
+        else
+        {
+            LL_EXTI_DisableRisingTrig_32_63( lineMask );
+        }
+
+        if( EXTI_FUNCTION_ACTIVE == fallingState )
+        {
+            LL_EXTI_EnableFallingTrig_32_63( lineMask );
+        }
+        else
+        {
+            LL_EXTI_DisableFallingTrig_32_63( lineMask );
+        }
+    }
+    else
+    {
+#if defined(STM32H7RS)
+        /* STM32H7R / H7S: no trigger registers for the lines 64 .. 95 */
+#else
+        if( EXTI_FUNCTION_ACTIVE == risingState )
+        {
+            LL_EXTI_EnableRisingTrig_64_95( lineMask );
+        }
+        else
+        {
+            LL_EXTI_DisableRisingTrig_64_95( lineMask );
+        }
+
+        if( EXTI_FUNCTION_ACTIVE == fallingState )
+        {
+            LL_EXTI_EnableFallingTrig_64_95( lineMask );
+        }
+        else
+        {
+            LL_EXTI_DisableFallingTrig_64_95( lineMask );
+        }
+#endif /* STM32H7RS */
+    }
+}
+
+
+/**
+ * \brief Reads the configured trigger edge(s) of a configurable peripheral event line.
+ *
+ * \param lineConf [in]: Table row of the line.
+ *
+ * \return Configured edge(s), \ref EXTI_TRIGGER_EDGE_NONE when no trigger is enabled.
+ */
+static exti_TriggerEdge_t Exti_Line_Get_Triggers( const exti_LineConfStruct_t * const lineConf )
+{
+    const uint32_t     lineMask   = lineConf->LineMask;
+    uint32_t           risingBit  = 0u;
+    uint32_t           fallingBit = 0u;
+    exti_TriggerEdge_t retEdge    = EXTI_TRIGGER_EDGE_NONE;
+
+    if( EXTI_LINE_REG_GROUP_0_31 == lineConf->RegGroup )
+    {
+        risingBit  = LL_EXTI_IsEnabledRisingTrig_0_31( lineMask );
+        fallingBit = LL_EXTI_IsEnabledFallingTrig_0_31( lineMask );
+    }
+    else if( EXTI_LINE_REG_GROUP_32_63 == lineConf->RegGroup )
+    {
+        risingBit  = LL_EXTI_IsEnabledRisingTrig_32_63( lineMask );
+        fallingBit = LL_EXTI_IsEnabledFallingTrig_32_63( lineMask );
+    }
+    else
+    {
+#if defined(STM32H7RS)
+        /* STM32H7R / H7S: no trigger registers for the lines 64 .. 95 */
+#else
+        risingBit  = LL_EXTI_IsEnabledRisingTrig_64_95( lineMask );
+        fallingBit = LL_EXTI_IsEnabledFallingTrig_64_95( lineMask );
+#endif /* STM32H7RS */
+    }
+
+    if( ( 0u != risingBit  ) &&
+        ( 0u != fallingBit )    )
+    {
+        retEdge = EXTI_TRIGGER_EDGE_BOTH;
+    }
+    else if( 0u != risingBit )
+    {
+        retEdge = EXTI_TRIGGER_EDGE_RAISING;
+    }
+    else if( 0u != fallingBit )
+    {
+        retEdge = EXTI_TRIGGER_EDGE_FALLING;
+    }
+    else
+    {
+        retEdge = EXTI_TRIGGER_EDGE_NONE;
+    }
+
+    return ( retEdge );
+}
+
+
+/**
+ * \brief Sets the interrupt mask of EXTI lines for the core the code runs on.
+ *
+ * CPU1 registers (IMRx) on the Cortex-M7 and the single-core lines, CPU2 registers
+ * (C2IMRx) on the Cortex-M4 of the dual-core lines (CMSIS CORE_CM4).
+ *
+ * \param regGroup  [in]: Register group of the lines.
+ * \param lineMask  [in]: Bits of the lines in the register of the group.
+ * \param maskState [in]: Required state of the interrupt mask.
+ */
+static void Exti_Core_Set_ItMask( exti_LineRegGroup_t regGroup, uint32_t lineMask, exti_FunctionState_t maskState )
+{
+    if( EXTI_FUNCTION_ACTIVE == maskState )
+    {
+        if( EXTI_LINE_REG_GROUP_0_31 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_EnableIT_0_31( lineMask );
+#else
+            LL_EXTI_EnableIT_0_31( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else if( EXTI_LINE_REG_GROUP_32_63 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_EnableIT_32_63( lineMask );
+#else
+            LL_EXTI_EnableIT_32_63( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_EnableIT_64_95( lineMask );
+#else
+            LL_EXTI_EnableIT_64_95( lineMask );
+#endif /* CORE_CM4 */
+        }
+    }
+    else
+    {
+        if( EXTI_LINE_REG_GROUP_0_31 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_DisableIT_0_31( lineMask );
+#else
+            LL_EXTI_DisableIT_0_31( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else if( EXTI_LINE_REG_GROUP_32_63 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_DisableIT_32_63( lineMask );
+#else
+            LL_EXTI_DisableIT_32_63( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_DisableIT_64_95( lineMask );
+#else
+            LL_EXTI_DisableIT_64_95( lineMask );
+#endif /* CORE_CM4 */
+        }
+    }
+}
+
+
+/**
+ * \brief Sets the event mask of EXTI lines for the core the code runs on.
+ *
+ * CPU1 registers (EMRx) on the Cortex-M7 and the single-core lines, CPU2 registers
+ * (C2EMRx) on the Cortex-M4 of the dual-core lines (CMSIS CORE_CM4).
+ *
+ * \param regGroup  [in]: Register group of the lines.
+ * \param lineMask  [in]: Bits of the lines in the register of the group.
+ * \param maskState [in]: Required state of the event mask.
+ */
+static void Exti_Core_Set_EventMask( exti_LineRegGroup_t regGroup, uint32_t lineMask, exti_FunctionState_t maskState )
+{
+    if( EXTI_FUNCTION_ACTIVE == maskState )
+    {
+        if( EXTI_LINE_REG_GROUP_0_31 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_EnableEvent_0_31( lineMask );
+#else
+            LL_EXTI_EnableEvent_0_31( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else if( EXTI_LINE_REG_GROUP_32_63 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_EnableEvent_32_63( lineMask );
+#else
+            LL_EXTI_EnableEvent_32_63( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_EnableEvent_64_95( lineMask );
+#else
+            LL_EXTI_EnableEvent_64_95( lineMask );
+#endif /* CORE_CM4 */
+        }
+    }
+    else
+    {
+        if( EXTI_LINE_REG_GROUP_0_31 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_DisableEvent_0_31( lineMask );
+#else
+            LL_EXTI_DisableEvent_0_31( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else if( EXTI_LINE_REG_GROUP_32_63 == regGroup )
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_DisableEvent_32_63( lineMask );
+#else
+            LL_EXTI_DisableEvent_32_63( lineMask );
+#endif /* CORE_CM4 */
+        }
+        else
+        {
+#if defined(CORE_CM4)
+            LL_C2_EXTI_DisableEvent_64_95( lineMask );
+#else
+            LL_EXTI_DisableEvent_64_95( lineMask );
+#endif /* CORE_CM4 */
+        }
+    }
+}
+
+
+/**
+ * \brief Clears the pending flag of EXTI lines for the core the code runs on (write 1 to clear).
+ *
+ * CPU1 registers (PRx) on the Cortex-M7 and the single-core lines, CPU2 registers
+ * (C2PRx) on the Cortex-M4 of the dual-core lines (CMSIS CORE_CM4). STM32H7R / H7S
+ * have no pending register for the lines 64 .. 95.
+ *
+ * \param regGroup [in]: Register group of the lines.
+ * \param lineMask [in]: Bits of the lines in the register of the group.
+ */
+static void Exti_Core_Set_PendingClear( exti_LineRegGroup_t regGroup, uint32_t lineMask )
+{
+    if( EXTI_LINE_REG_GROUP_0_31 == regGroup )
+    {
+#if defined(CORE_CM4)
+        LL_C2_EXTI_ClearFlag_0_31( lineMask );
+#else
+        LL_EXTI_ClearFlag_0_31( lineMask );
+#endif /* CORE_CM4 */
+    }
+    else if( EXTI_LINE_REG_GROUP_32_63 == regGroup )
+    {
+#if defined(CORE_CM4)
+        LL_C2_EXTI_ClearFlag_32_63( lineMask );
+#else
+        LL_EXTI_ClearFlag_32_63( lineMask );
+#endif /* CORE_CM4 */
+    }
+    else
+    {
+#if defined(STM32H7RS)
+        /* STM32H7R / H7S: no pending register for the lines 64 .. 95 */
+#elif defined(CORE_CM4)
+        LL_C2_EXTI_ClearFlag_64_95( lineMask );
+#else
+        LL_EXTI_ClearFlag_64_95( lineMask );
+#endif /* STM32H7RS */
+    }
+}
+
+
+/**
+ * \brief Reads the pending flag of EXTI lines for the core the code runs on.
+ *
+ * CPU1 registers (PRx) on the Cortex-M7 and the single-core lines, CPU2 registers
+ * (C2PRx) on the Cortex-M4 of the dual-core lines (CMSIS CORE_CM4). STM32H7R / H7S
+ * have no pending register for the lines 64 .. 95 (reported as not pending).
+ *
+ * \param regGroup [in]: Register group of the lines.
+ * \param lineMask [in]: Bits of the lines in the register of the group.
+ *
+ * \return 1 when a line of the mask is pending, otherwise 0.
+ */
+static uint32_t Exti_Core_Get_Pending( exti_LineRegGroup_t regGroup, uint32_t lineMask )
+{
+    uint32_t pendingFlag = 0u;
+
+    if( EXTI_LINE_REG_GROUP_0_31 == regGroup )
+    {
+#if defined(CORE_CM4)
+        pendingFlag = LL_C2_EXTI_IsActiveFlag_0_31( lineMask );
+#else
+        pendingFlag = LL_EXTI_IsActiveFlag_0_31( lineMask );
+#endif /* CORE_CM4 */
+    }
+    else if( EXTI_LINE_REG_GROUP_32_63 == regGroup )
+    {
+#if defined(CORE_CM4)
+        pendingFlag = LL_C2_EXTI_IsActiveFlag_32_63( lineMask );
+#else
+        pendingFlag = LL_EXTI_IsActiveFlag_32_63( lineMask );
+#endif /* CORE_CM4 */
+    }
+    else
+    {
+#if defined(STM32H7RS)
+        /* STM32H7R / H7S: no pending register for the lines 64 .. 95 */
+#elif defined(CORE_CM4)
+        pendingFlag = LL_C2_EXTI_IsActiveFlag_64_95( lineMask );
+#else
+        pendingFlag = LL_EXTI_IsActiveFlag_64_95( lineMask );
+#endif /* STM32H7RS */
+    }
+
+    return ( pendingFlag );
 }
 
 

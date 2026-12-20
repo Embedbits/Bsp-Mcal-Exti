@@ -167,12 +167,21 @@ typedef enum
 }   exti_PinSpeed_t;
 
 
-/** Edge of the pin signal triggering the interrupt */
+/**
+ * \brief Trigger edge of an EXTI line.
+ *
+ * GPIO lines (\ref exti_PeriphConfig_t) and configurable peripheral event lines
+ * (\ref exti_LineConfig_t) require one of the edge items. \ref EXTI_TRIGGER_EDGE_NONE
+ * is required by direct peripheral event lines (they have no trigger configuration),
+ * is rejected by \ref Exti_Init and by configurable lines and is reported by
+ * \ref Exti_Get_LinePending when the line is not pending.
+ */
 typedef enum
 {
-    EXTI_TRIGGER_EDGE_FALLING = 0u, /**< Falling edge          */
-    EXTI_TRIGGER_EDGE_RAISING,      /**< Rising edge           */
-    EXTI_TRIGGER_EDGE_BOTH          /**< Rising and falling edge */
+    EXTI_TRIGGER_EDGE_FALLING = 0u, /**< Falling edge                                */
+    EXTI_TRIGGER_EDGE_RAISING,      /**< Rising edge                                 */
+    EXTI_TRIGGER_EDGE_BOTH,         /**< Rising and falling edge                     */
+    EXTI_TRIGGER_EDGE_NONE          /**< No trigger edge (direct lines, not pending) */
 }   exti_TriggerEdge_t;
 
 
@@ -196,14 +205,91 @@ typedef uint32_t exti_IrqPrio_t;
 /** External interrupt line configuration */
 typedef struct
 {
-    exti_PinId_t            ExtiPin;         /**< Pin number (EXTI line)          */
-    exti_PortId_t           ExtiPort;        /**< GPIO port connected to the line */
-    exti_PinPullCfg_t       ExtiPinPull;     /**< Pull resistor of the pin        */
-    exti_PinSpeed_t         ExtiPinSpeed;    /**< Speed of the pin                */
-    exti_IrqPrio_t          ExtiPriority;    /**< NVIC priority of the line IRQ   */
-    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Trigger edge(s)                 */
-    exti_ExtiIsrCallback_t *ExtiCallback;    /**< User callback, can be NULL      */
+    exti_PinId_t            ExtiPin;         /**< Pin number (EXTI line)              */
+    exti_PortId_t           ExtiPort;        /**< GPIO port connected to the line     */
+    exti_PinPullCfg_t       ExtiPinPull;     /**< Pull resistor of the pin            */
+    exti_PinSpeed_t         ExtiPinSpeed;    /**< Speed of the pin                    */
+    exti_IrqPrio_t          ExtiPriority;    /**< NVIC priority of the line IRQ       */
+    exti_TriggerEdge_t      ExtiTriggerEdge; /**< Trigger edge(s)                     */
+    exti_ExtiIsrCallback_t *ExtiCallback;    /**< User callback, can be EXTI_NULL_PTR */
 }   exti_PeriphConfig_t;
+
+
+/**
+ * \brief Peripheral event lines (EXTI lines 16 .. 88) named by the connected peripheral.
+ *
+ * The list holds the lines used by the Mcal modules of the family, present on the
+ * device line only: every item is guarded by its peripheral (CMSIS instance macro).
+ * The line numbers differ between STM32H7 and STM32H7R / STM32H7S (see the items).
+ * Sources: RM0433 Rev 9 Table 150, RM0399 EXTI event input mapping, RM0468 Rev 3
+ * Table 143, RM0455 Table 128, RM0477 Table 144. The line type (configurable / direct)
+ * is reported by \ref Exti_Get_LineType. The NVIC vector of a peripheral line belongs
+ * to the module of the peripheral. The masks and the pending flag are those of the
+ * core the code runs on (CPU2 registers on the Cortex-M4 of the dual-core lines).
+ */
+typedef enum
+{
+    EXTI_LINE_PVD_AVD = 0u,     /**< Line 16: PVD / AVD output (configurable)                         */
+    EXTI_LINE_RTC_ALARM,        /**< Line 17: RTC alarms (configurable)                               */
+    EXTI_LINE_RTC_TAMP,         /**< Line 18: RTC tamper, RTC timestamp, LSE CSS (configurable)       */
+    EXTI_LINE_RTC_WKUP,         /**< Line 19: RTC wakeup timer (configurable)                         */
+#if defined(COMP1)
+    EXTI_LINE_COMP1,            /**< Line 20: COMP1 output (configurable)                             */
+#endif
+#if defined(COMP2)
+    EXTI_LINE_COMP2,            /**< Line 21: COMP2 output (configurable)                             */
+#endif
+#if defined(LPTIM1)
+    EXTI_LINE_LPTIM1,           /**< Line 47: LPTIM1 wakeup (direct)                                  */
+#endif
+#if defined(LPTIM2)
+    EXTI_LINE_LPTIM2,           /**< Line 48: LPTIM2 wakeup (direct)                                  */
+    EXTI_LINE_LPTIM2_CH1,       /**< Line 49: LPTIM2 output / channel 1 (configurable)                */
+#endif
+#if defined(LPTIM3)
+    EXTI_LINE_LPTIM3,           /**< Line 50: LPTIM3 wakeup (direct)                                  */
+    EXTI_LINE_LPTIM3_CH1,       /**< Line 51: LPTIM3 output / channel 1 (configurable)                */
+#endif
+#if defined(LPTIM4)
+    EXTI_LINE_LPTIM4,           /**< Line 52: LPTIM4 wakeup (direct)                                  */
+#endif
+#if defined(LPTIM5)
+    EXTI_LINE_LPTIM5,           /**< Line 53: LPTIM5 wakeup (direct)                                  */
+#endif
+#if defined(CEC)
+    EXTI_LINE_CEC_WKUP,         /**< Line 85 (line 54 on STM32H7R / H7S): HDMI-CEC wakeup (configurable) */
+#endif
+#if defined(DTS)
+    EXTI_LINE_DTS_WKUP,         /**< Line 88 (line 77 on STM32H7R / H7S): DTS wakeup (direct)         */
+#endif
+    EXTI_LINE_CNT               /**< Count of the peripheral event lines of the device line           */
+}   exti_LineId_t;
+
+
+/** Type of a peripheral event line */
+typedef enum
+{
+    EXTI_LINE_TYPE_CONFIGURABLE = 0u, /**< Edge triggers and pending flag in the EXTI (RTSR / FTSR / PR)        */
+    EXTI_LINE_TYPE_DIRECT             /**< No trigger and no pending flag in the EXTI (status in the peripheral) */
+}   exti_LineType_t;
+
+
+/** Mode of an active peripheral event line */
+typedef enum
+{
+    EXTI_LINE_MODE_INTERRUPT = 0u, /**< Wake-up with interrupt (IMR)     */
+    EXTI_LINE_MODE_EVENT,          /**< Wake-up with event (EMR)         */
+    EXTI_LINE_MODE_BOTH            /**< Wake-up with interrupt and event */
+}   exti_LineMode_t;
+
+
+/** \brief Configuration structure of a peripheral event line (\ref Exti_Set_LineActive) */
+typedef struct
+{
+    exti_LineMode_t    LineMode;    /**< Interrupt, event or both                                            */
+    exti_TriggerEdge_t TriggerEdge; /**< Edge(s) of a configurable line, \ref EXTI_TRIGGER_EDGE_NONE for a
+                                         direct line                                                        */
+}   exti_LineConfig_t;
 
 /* ========================== EXPORTED VARIABLES ============================ */
 
